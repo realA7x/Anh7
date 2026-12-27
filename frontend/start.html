@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Anh 7 Start</title>
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/shell.css">
+<style>
+  .menu { position: fixed; inset: 6px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 18px; padding: 18px 18px 12px; }
+  .search { width: 100%; padding: 10px 16px; border-radius: 22px; border: 1px solid var(--panel-border); background: var(--item-hover); color: var(--ink); font: inherit; font-size: 14px; outline: none; }
+  .search:focus { border-color: #a855f7; }
+  .search::placeholder { color: var(--ink-dim); }
+  .label { font-size: 12px; font-weight: 600; color: var(--ink-dim); margin: 16px 4px 8px; }
+  .pinned { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; border-radius: 12px; font-size: 12px; text-align: center; }
+  .tile:hover, .row:hover, .row.sel { background: var(--item-hover); }
+  .tile svg { width: 34px; height: 34px; }
+  .apps { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
+  .apps::-webkit-scrollbar { width: 6px; }
+  .apps::-webkit-scrollbar-thumb { background: var(--panel-border); border-radius: 3px; }
+  .row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 7px 10px; border-radius: 10px; font-size: 13px; text-align: left; }
+  .row .ic { width: 28px; height: 28px; flex: none; }
+  .row .ic img, .row .ic .letter { width: 28px; height: 28px; object-fit: contain; }
+  .row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .empty { padding: 24px; text-align: center; color: var(--ink-dim); font-size: 13px; }
+  .foot { display: flex; align-items: center; gap: 10px; padding-top: 10px; margin-top: 8px; border-top: 1px solid var(--panel-border); position: relative; }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; }
+  .user { flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fbtn { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--ink-dim); }
+  .fbtn:hover { background: var(--item-hover); color: var(--ink); }
+  .fbtn svg { width: 18px; height: 18px; }
+  .power { position: absolute; right: 0; bottom: 46px; min-width: 210px; padding: 6px; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+  .power[hidden] { display: none; }
+  .power button { display: block; width: 100%; padding: 8px 12px; border-radius: 8px; font-size: 13px; text-align: left; }
+  .power button:hover { background: var(--item-hover); }
+  .power button.confirm { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+</style>
+</head>
+<body>
+<div class="menu">
+  <input class="search" id="search" placeholder="Tìm ứng dụng…" spellcheck="false" autocomplete="off">
+  <div id="pinnedWrap">
+    <div class="label">Đã ghim</div>
+    <div class="pinned">
+      <button class="tile" data-launch="files"><svg viewBox="0 0 48 48"><defs><linearGradient id="sF" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c084fc"/><stop offset="1" stop-color="#60a5fa"/></linearGradient></defs><path d="M5 13a4 4 0 0 1 4-4h9l4 4h17a4 4 0 0 1 4 4v19a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z" fill="url(#sF)"/></svg>Tệp</button>
+      <button class="tile" data-launch="browser"><svg viewBox="0 0 48 48" fill="none" stroke="#22d3ee" stroke-width="2.6"><circle cx="24" cy="24" r="17"/><ellipse cx="24" cy="24" rx="7.5" ry="17"/><path d="M7 24h34"/></svg>Trình duyệt</button>
+      <button class="tile" data-launch="terminal"><svg viewBox="0 0 48 48" fill="none"><rect x="5" y="9" width="38" height="30" rx="6" fill="#2a1f66" stroke="#a855f7" stroke-width="2"/><path d="M13 20l7 5-7 5" stroke="#7dd3fc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 31h10" stroke="#7dd3fc" stroke-width="2.6" stroke-linecap="round"/></svg>Terminal</button>
+      <button class="tile" data-cmd="open_settings"><svg viewBox="0 0 48 48" fill="none" stroke="#c084fc" stroke-width="2.6" stroke-linecap="round"><circle cx="24" cy="24" r="7"/><path d="M24 5v6M24 37v6M5 24h6M37 24h6M10.6 10.6l4.2 4.2M33.2 33.2l4.2 4.2M37.4 10.6l-4.2 4.2M14.8 33.2l-4.2 4.2"/></svg>Cài đặt</button>
+      <button class="tile" data-cmd="open_files_app"><svg viewBox="0 0 48 48" fill="none"><rect x="6" y="8" width="36" height="32" rx="6" fill="#2a1f66" stroke="#60a5fa" stroke-width="2"/><path d="M6 17h36" stroke="#60a5fa" stroke-width="2"/><rect x="11" y="22" width="9" height="7" rx="2" fill="#c084fc"/><rect x="24" y="22" width="9" height="7" rx="2" fill="#7dd3fc"/></svg>Tệp Anh 7</button>
+    </div>
+  </div>
+  <div class="label" id="appsLabel">Tất cả ứng dụng</div>
+  <div class="apps" id="apps"><div class="empty">Đang tải danh sách ứng dụng…</div></div>
+  <div class="foot">
+    <div class="avatar letter" id="avatar">A</div>
+    <div class="user" id="user">Người dùng</div>
+    <button class="fbtn" id="btnPower" title="Nguồn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
+    </button>
+    <div class="power" id="power" hidden>
+      <button data-power="logout">Đăng xuất</button>
+      <button data-power="restart">Khởi động lại</button>
+      <button data-power="shutdown">Tắt máy</button>
+      <button data-power="quit">Thoát Anh 7</button>
+    </div>
+  </div>
+</div>
+<script src="js/ipc.js"></script>
+<script>
+const search = document.getElementById("search");
+const appsEl = document.getElementById("apps");
+const powerEl = document.getElementById("power");
+const icons = new Map();
+let apps = [], loadedAt = 0, sel = 0, shown = [];
+
+const fold = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+
+const io = new IntersectionObserver(entries => {
+  for (const en of entries) {
+    if (!en.isIntersecting) continue;
+    io.unobserve(en.target);
+    loadIcon(en.target);
+  }
+}, { root: appsEl, rootMargin: "120px" });
+
+async function loadIcon(box) {
+  const key = box.dataset.icon;
+  if (!key) return;
+  if (!icons.has(key)) icons.set(key, IPC.invoke("app_icon", { path: key }).catch(() => ""));
+  const src = await icons.get(key);
+  if (src) { const img = document.createElement("img"); img.src = src; img.alt = ""; box.replaceChildren(img); }
+}
+
+function render() {
+  const q = fold(search.value.trim());
+  shown = q ? apps.filter(a => fold(a.name).includes(q)) : apps;
+  document.getElementById("pinnedWrap").hidden = !!q;
+  document.getElementById("appsLabel").textContent = q ? "Kết quả" : "Tất cả ứng dụng";
+  sel = 0;
+  if (!shown.length) {
+    const d = document.createElement("div");
+    d.className = "empty";
+    d.textContent = apps.length ? "Không tìm thấy ứng dụng nào khớp." : "Chưa đọc được danh sách ứng dụng.";
+    appsEl.replaceChildren(d);
+    return;
+  }
+  appsEl.replaceChildren(...shown.map((a, i) => {
+    const b = document.createElement("button");
+    b.className = "row" + (q && i === 0 ? " sel" : "");
+    const ic = document.createElement("div");
+    ic.className = "ic";
+    ic.dataset.icon = a.icon || "";
+    const l = document.createElement("div");
+    l.className = "letter";
+    l.textContent = a.name.trim().charAt(0).toUpperCase();
+    ic.appendChild(l);
+    const name = document.createElement("span");
+    name.textContent = a.name;
+    b.append(ic, name);
+    b.addEventListener("click", () => launchApp(a));
+    io.observe(ic);
+    return b;
+  }));
+  appsEl.scrollTop = 0;
+}
+
+async function launchApp(a) {
+  try { await IPC.invoke("open_app", { path: a.path }); } catch (e) { console.error(e); }
+  IPC.invoke("start_hide");
+}
+
+async function loadApps() {
+  if (Date.now() - loadedAt < 60000 && apps.length) return;
+  try {
+    const list = (await IPC.invoke("list_apps")) || [];
+    apps = list.sort((a, b) => a.name.localeCompare(b.name, "vi"));
+    loadedAt = Date.now();
+  } catch (e) {}
+  render();
+}
+
+function resetPower() {
+  powerEl.hidden = true;
+  powerEl.querySelectorAll("button").forEach(b => { b.classList.remove("confirm"); b.textContent = b.dataset.label; });
+}
+
+search.addEventListener("input", render);
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { IPC.invoke("start_hide"); return; }
+  if (e.key === "Enter" && search.value.trim() && shown[0]) launchApp(shown[0]);
+});
+document.querySelectorAll("[data-launch]").forEach(b => b.addEventListener("click", () => { IPC.invoke("launch", { kind: b.dataset.launch }); IPC.invoke("start_hide"); }));
+document.querySelectorAll("[data-cmd]").forEach(b => b.addEventListener("click", () => IPC.invoke(b.dataset.cmd)));
+document.getElementById("btnPower").addEventListener("click", e => { e.stopPropagation(); const open = powerEl.hidden; resetPower(); powerEl.hidden = !open; });
+powerEl.querySelectorAll("button").forEach(b => {
+  b.dataset.label = b.textContent;
+  b.addEventListener("click", e => {
+    e.stopPropagation();
+    // Bấm hai lần mới thực hiện, tránh tắt máy nhầm
+    if (!b.classList.contains("confirm")) { resetPower(); powerEl.hidden = false; b.classList.add("confirm"); b.textContent = "Bấm lần nữa để " + b.dataset.label.toLowerCase(); return; }
+    const act = b.dataset.power;
+    if (act === "quit") IPC.invoke("quit_app"); else IPC.invoke("power", { action: act });
+  });
+});
+document.addEventListener("click", resetPower);
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+// Mất tiêu điểm thì tự ẩn, như Start thật
+window.addEventListener("blur", () => { resetPower(); IPC.invoke("start_hide"); });
+window.addEventListener("focus", async () => {
+  search.value = ""; render(); search.focus(); loadApps();
+  try { const info = await IPC.invoke("platform_info"); document.body.classList.toggle("light", !!info && info.dark === false); } catch (e) {}
+});
+
+(async () => {
+  try {
+    const info = await IPC.invoke("platform_info");
+    if (info) {
+      document.getElementById("user").textContent = info.user;
+      document.getElementById("avatar").textContent = (info.user || "A").charAt(0).toUpperCase();
+      document.body.classList.toggle("light", info.dark === false);
+    }
+  } catch (e) {}
+  loadApps();
+})();
+</script>
+</body>
+</html>

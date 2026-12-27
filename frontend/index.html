@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" class="a7-window">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,19 +11,13 @@
 </head>
 <body>
 
-<!-- ── Hacker boot screen (Mục 6B) ── -->
-<div class="boot-screen" id="bootScreen">
-  <pre class="boot-logo" id="bootLogo"></pre>
-  <div id="bootLines"></div>
-</div>
-
 <!-- ── Cửa sổ chính ── -->
 <div class="window" id="mainWindow">
 
   <!-- Titlebar -->
   <div class="titlebar">
     <div class="titlebar-icon"></div>
-    <span class="titlebar-text">File Explorer</span>
+    <span class="titlebar-text">Tệp Anh 7</span>
     <div class="titlebar-buttons">
       <button class="titlebar-btn" id="btnMinimize" title="Thu nhỏ">
         <svg viewBox="0 0 10 1"><rect width="10" height="1"/></svg>
@@ -164,8 +158,8 @@
 </div>
 
 <script src="js/icons.js"></script>
+<script src="js/ipc.js"></script>
 <script src="js/bridge.js"></script>
-<script src="js/boot.js"></script>
 <script src="js/sidebar.js"></script>
 <script src="js/grid.js"></script>
 <script src="js/drag.js"></script>

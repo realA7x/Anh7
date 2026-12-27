@@ -9,9 +9,6 @@ const App = (() => {
   let showHidden = false;
 
   async function init() {
-    // Boot screen
-    await Boot.init();
-
     // Init modules
     Grid.init();
     Sidebar.render();

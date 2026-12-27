@@ -1,145 +1,141 @@
 /**
- * wobbly.js — Mục 2: Compiz-style wobbly window
- * Mass-spring-damper simulation on CSS transform
- * Toggle bật/tắt trong Settings
+ * wobbly.js — cửa sổ rung kiểu Compiz cho các cửa sổ của Anh 7.
+ *
+ * Cửa sổ Tauri trong suốt, có lề quanh khung giao diện. Khi kéo thanh tiêu đề,
+ * JS tự dời cửa sổ thật theo chuột, còn khung giao diện bị kéo lệch/giãn bởi một
+ * lò xo có giảm chấn: phần dưới trễ theo phần trên, thả ra thì đung đưa rồi đứng yên.
+ *
+ * Trên Linux, hiệu ứng cho MỌI cửa sổ do KWin/Compiz/GNOME làm (xem linux.rs);
+ * trên Wayland app không tự dời cửa sổ được nên dùng kéo gốc của hệ thống.
  */
 const Wobbly = (() => {
-  let enabled = true;
-  let wrapper = null;
-  let titlebar = null;
+  const K = 170;          // độ cứng lò xo
+  const C = 11;           // giảm chấn (nhỏ hơn 2*sqrt(K) nên còn đung đưa)
+  // Biên độ tối đa tính theo lề trong suốt quanh khung, để khung lệch mà không bị cắt
+  let maxSkew = 2.5, maxStretch = 0.03;
 
-  // Spring parameters
-  const STIFFNESS = 0.15;
-  const DAMPING   = 0.85;
-  const MAX_ANGLE = 3;    // Clamp degrees
-  const MAX_SKEW  = 2;    // Clamp skew degrees
+  let enabled = true, nativeDrag = false;
+  let el = null, handle = null;
+  let dragging = false, maximized = false;
+  let startScreenX = 0, startScreenY = 0, startWinX = 0, startWinY = 0;
+  let wantX = 0, wantY = 0, sentX = null, sentY = null;
+  let lastX = 0, lastY = 0, lastT = 0, velX = 0, velY = 0;
+  let skew = 0, skewV = 0, stretch = 0, stretchV = 0;
+  let raf = null, prevFrame = 0;
 
-  // State
-  let isDragging = false;
-  let prevX = 0, prevY = 0;
-  let velocityX = 0, velocityY = 0;
-  let angleX = 0, angleY = 0;
-  let skewX = 0, skewY = 0;
-  let rafId = null;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-  function init() {
-    wrapper  = document.getElementById("wobblyWrapper");
-    titlebar = document.querySelector(".titlebar");
-    if (!wrapper || !titlebar) return;
-
-    // Listen for window drag via titlebar mousedown
-    titlebar.addEventListener("mousedown", onMouseDown);
-
-    // Load saved preference
-    const saved = localStorage.getItem("wobbly");
-    enabled = saved !== "false";
-    updateToggle();
+  async function init(opts = {}) {
+    el = opts.el || document.getElementById("mainWindow") || document.querySelector(".window");
+    handle = opts.handle || document.querySelector(".titlebar");
+    if (!el || !handle) return;
+    el.style.transformOrigin = "50% 0";
+    el.style.willChange = "transform";
+    measure();
+    window.addEventListener("resize", measure);
+    handle.addEventListener("pointerdown", onDown);
+    handle.addEventListener("dblclick", async e => {
+      if (e.target.closest("button")) return;
+      maximized = !!(await IPC.invoke("win_toggle_maximize"));
+      document.body.classList.toggle("maximized", maximized);
+    });
+    try {
+      const info = await IPC.invoke("platform_info");
+      if (info) { enabled = info.wobbly !== false; nativeDrag = !!info.wayland; }
+    } catch (e) {}
+    syncToggle();
   }
 
-  function setEnabled(val) {
-    enabled = val;
-    localStorage.setItem("wobbly", val);
-    updateToggle();
-    if (!val) resetTransform();
+  function measure() {
+    const r = el.getBoundingClientRect();
+    const margin = Math.max(0, Math.min(r.left, window.innerHeight - r.bottom) - 2);
+    if (r.height < 50) return;
+    maxSkew = Math.min(6, Math.atan(margin / r.height) * 180 / Math.PI);
+    maxStretch = Math.min(0.05, margin / r.height);
   }
 
-  function updateToggle() {
-    const toggle = document.getElementById("toggleWobbly");
-    if (toggle) toggle.classList.toggle("on", enabled);
+  function setEnabled(v) { enabled = !!v; if (!enabled) reset(); syncToggle(); }
+  function syncToggle() { document.getElementById("toggleWobbly")?.classList.toggle("on", enabled); }
+  function setMaximized(v) { maximized = !!v; document.body.classList.toggle("maximized", maximized); }
+
+  async function onDown(e) {
+    if (e.button !== 0 || e.target.closest("button, input, select, a")) return;
+    if (maximized) return;
+    if (!dragging && !raf) measure();
+    if (nativeDrag) { IPC.invoke("win_drag"); return; }
+    const sx = e.screenX, sy = e.screenY, pid = e.pointerId;
+    let pos;
+    try { pos = await IPC.invoke("win_pos"); } catch (err) { pos = null; }
+    if (!pos) { IPC.invoke("win_drag"); return; }
+    try { handle.setPointerCapture(pid); } catch (err) {}
+    dragging = true;
+    startScreenX = sx; startScreenY = sy;
+    startWinX = wantX = pos[0]; startWinY = wantY = pos[1];
+    sentX = sentY = null;
+    lastX = sx; lastY = sy; lastT = performance.now(); velX = velY = 0;
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onUp);
+    start();
   }
 
-  function onMouseDown(e) {
-    if (!enabled) return;
-    if (e.target.closest(".titlebar-buttons")) return; // Không wobbly khi bấm nút
-
-    isDragging = true;
-    prevX = e.screenX;
-    prevY = e.screenY;
-    velocityX = velocityY = 0;
-    wrapper.classList.add("wobbly-active");
-    wrapper.classList.remove("wobbly-settling");
-
-    document.addEventListener("mousemove", onMouseMove);
-    document.addEventListener("mouseup", onMouseUp);
-
-    startAnimation();
+  function onMove(e) {
+    if (!dragging) return;
+    wantX = startWinX + (e.screenX - startScreenX);
+    wantY = startWinY + (e.screenY - startScreenY);
+    const now = performance.now(), dt = Math.max(1, now - lastT);
+    // vận tốc chuột (px/giây), làm mượt
+    velX = velX * 0.6 + ((e.screenX - lastX) / dt) * 1000 * 0.4;
+    velY = velY * 0.6 + ((e.screenY - lastY) / dt) * 1000 * 0.4;
+    lastX = e.screenX; lastY = e.screenY; lastT = now;
   }
 
-  function onMouseMove(e) {
-    if (!isDragging) return;
-    const dx = e.screenX - prevX;
-    const dy = e.screenY - prevY;
-    prevX = e.screenX;
-    prevY = e.screenY;
-
-    // Velocity từ chuyển động chuột
-    velocityX += dx * 0.3;
-    velocityY += dy * 0.3;
+  function onUp(e) {
+    dragging = false;
+    try { handle.releasePointerCapture(e.pointerId); } catch (err) {}
+    handle.removeEventListener("pointermove", onMove);
+    handle.removeEventListener("pointerup", onUp);
+    handle.removeEventListener("pointercancel", onUp);
+    velX = velY = 0;
   }
 
-  function onMouseUp() {
-    isDragging = false;
-    document.removeEventListener("mousemove", onMouseMove);
-    document.removeEventListener("mouseup", onMouseUp);
-
-    // Settle back
-    wrapper.classList.remove("wobbly-active");
-    wrapper.classList.add("wobbly-settling");
-    wrapper.addEventListener("transitionend", () => {
-      wrapper.classList.remove("wobbly-settling");
-      resetTransform();
-    }, { once: true });
+  function start() {
+    if (raf) return;
+    prevFrame = performance.now();
+    raf = requestAnimationFrame(tick);
   }
 
-  function startAnimation() {
-    if (rafId) return;
-    const tick = () => {
-      if (!isDragging && Math.abs(velocityX) < 0.01 && Math.abs(velocityY) < 0.01
-          && Math.abs(angleX) < 0.01 && Math.abs(angleY) < 0.01) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-        resetTransform();
-        return;
-      }
+  function tick(now) {
+    const dt = Math.min(0.032, (now - prevFrame) / 1000);
+    prevFrame = now;
 
-      // Spring physics
-      // Velocity → angle (tilt opposite to movement direction)
-      angleY += (-velocityX * 0.1 - angleY) * STIFFNESS;
-      angleX += (velocityY * 0.08 - angleX) * STIFFNESS;
+    if (dragging && (wantX !== sentX || wantY !== sentY)) {
+      sentX = wantX; sentY = wantY;
+      IPC.invoke("win_move", { x: wantX, y: wantY });
+    }
+    // chuột đứng yên thì vận tốc tắt dần
+    if (now - lastT > 60) { velX *= 0.7; velY *= 0.7; }
 
-      // Skew từ velocity
-      skewX += (-velocityX * 0.05 - skewX) * STIFFNESS;
-      skewY += (velocityY * 0.04 - skewY) * STIFFNESS;
+    if (enabled) {
+      // phần dưới cửa sổ trễ theo hướng kéo
+      const targetSkew = dragging ? clamp(-velX * 0.006, -maxSkew, maxSkew) : 0;
+      const targetStretch = dragging ? clamp(-velY * 0.00005, -maxStretch, maxStretch) : 0;
+      skewV += ((targetSkew - skew) * K - skewV * C) * dt;
+      skew += skewV * dt;
+      stretchV += ((targetStretch - stretch) * K - stretchV * C) * dt;
+      stretch += stretchV * dt;
+      el.style.transform = `skewX(${skew.toFixed(3)}deg) scaleY(${(1 + stretch).toFixed(4)})`;
+    }
 
-      // Damping
-      velocityX *= DAMPING;
-      velocityY *= DAMPING;
-      angleX *= DAMPING;
-      angleY *= DAMPING;
-      skewX *= DAMPING;
-      skewY *= DAMPING;
-
-      // Clamp
-      angleX = clamp(angleX, -MAX_ANGLE, MAX_ANGLE);
-      angleY = clamp(angleY, -MAX_ANGLE, MAX_ANGLE);
-      skewX  = clamp(skewX,  -MAX_SKEW,  MAX_SKEW);
-      skewY  = clamp(skewY,  -MAX_SKEW,  MAX_SKEW);
-
-      // Apply transform
-      wrapper.style.transform =
-        `perspective(1200px) rotateX(${angleX.toFixed(3)}deg) rotateY(${angleY.toFixed(3)}deg) skew(${skewX.toFixed(3)}deg, ${skewY.toFixed(3)}deg)`;
-
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
+    const still = Math.abs(skew) < 0.02 && Math.abs(skewV) < 0.05 && Math.abs(stretch) < 0.0003 && Math.abs(stretchV) < 0.001;
+    if (!dragging && (still || !enabled)) { reset(); raf = null; return; }
+    raf = requestAnimationFrame(tick);
   }
 
-  function resetTransform() {
-    if (wrapper) wrapper.style.transform = "";
-    angleX = angleY = skewX = skewY = velocityX = velocityY = 0;
+  function reset() {
+    skew = skewV = stretch = stretchV = 0;
+    if (el) el.style.transform = "";
   }
 
-  function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
-
-  return { init, setEnabled, isEnabled: () => enabled };
+  return { init, setEnabled, setMaximized, isEnabled: () => enabled };
 })();
