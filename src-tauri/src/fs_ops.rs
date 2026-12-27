@@ -272,13 +272,51 @@ pub fn trash_entries(paths: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+fn is_same_entry(a: &Path, b: &Path) -> bool {
+    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+}
+
+/// Chặn chép/chuyển thư mục vào chính nó (đệ quy không dừng)
+fn ensure_not_inside(src: &Path, dest_dir: &Path) -> Result<(), String> {
+    if let (Ok(s), Ok(d)) = (fs::canonicalize(src), fs::canonicalize(dest_dir)) {
+        if d.starts_with(&s) {
+            return Err(format!("Không thể đưa thư mục vào chính nó: {}", src.display()));
+        }
+    }
+    Ok(())
+}
+
+/// "a.txt" -> "a (2).txt", "a (3).txt"...
+fn unused_name(src: &Path, dest_dir: &Path) -> PathBuf {
+    let whole = src.file_name().unwrap_or_default().to_string_lossy();
+    let (stem, ext) = match (src.is_dir(), src.file_stem(), src.extension()) {
+        (false, Some(s), Some(e)) => (s.to_string_lossy(), format!(".{}", e.to_string_lossy())),
+        _ => (whole, String::new()),
+    };
+    let mut n = 2;
+    loop {
+        let candidate = dest_dir.join(format!("{stem} ({n}){ext}"));
+        if candidate.symlink_metadata().is_err() {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
 #[tauri::command]
 pub fn copy_entries(sources: Vec<String>, dest_dir: String) -> Result<(), String> {
     let dest = PathBuf::from(&dest_dir);
     for src in &sources {
         let src_path = PathBuf::from(src);
         let name = src_path.file_name().unwrap_or_default();
-        let target = dest.join(name);
+        let mut target = dest.join(name);
+        if src_path.is_dir() {
+            ensure_not_inside(&src_path, &dest)?;
+        }
+        // Dán vào đúng chỗ cũ: tạo bản sao tên khác, nếu không file sẽ bị ghi đè thành rỗng
+        if is_same_entry(&src_path, &target) {
+            target = unused_name(&src_path, &dest);
+        }
         if src_path.is_dir() {
             copy_dir_recursive(&src_path, &target)?;
         } else {
@@ -310,6 +348,12 @@ pub fn move_entries(sources: Vec<String>, dest_dir: String) -> Result<(), String
         let src_path = PathBuf::from(src);
         let name = src_path.file_name().unwrap_or_default();
         let target = dest.join(name);
+        if is_same_entry(&src_path, &target) {
+            continue;
+        }
+        if src_path.is_dir() && !src_path.is_symlink() {
+            ensure_not_inside(&src_path, &dest)?;
+        }
         fs::rename(&src_path, &target).or_else(|_| {
             // Cross-device: copy then delete
             if src_path.is_dir() {
@@ -389,5 +433,48 @@ fn search_recursive(dir: &Path, query: &str, results: &mut Vec<FileEntry>, max: 
         if p.is_dir() && !is_hidden(&p) {
             search_recursive(&p, query, results, max);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(p: &Path) -> String { p.to_string_lossy().to_string() }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("anh7-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("folder")).unwrap();
+        fs::write(d.join("a.txt"), "hello").unwrap();
+        fs::write(d.join("folder/b.txt"), "world").unwrap();
+        d
+    }
+
+    #[test]
+    fn paste_in_same_folder_keeps_content() {
+        let d = temp_dir("same");
+        copy_entries(vec![text(&d.join("a.txt")), text(&d.join("folder"))], text(&d)).unwrap();
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "hello");
+        assert_eq!(fs::read_to_string(d.join("a (2).txt")).unwrap(), "hello");
+        assert_eq!(fs::read_to_string(d.join("folder/b.txt")).unwrap(), "world");
+        assert_eq!(fs::read_to_string(d.join("folder (2)/b.txt")).unwrap(), "world");
+        move_entries(vec![text(&d.join("a.txt"))], text(&d)).unwrap();
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "hello");
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn folder_into_itself_is_rejected() {
+        let d = temp_dir("inside");
+        let folder = d.join("folder");
+        assert!(copy_entries(vec![text(&folder)], text(&folder)).is_err());
+        assert!(move_entries(vec![text(&folder)], text(&folder)).is_err());
+        assert!(move_entries(vec![text(&folder)], text(&d)).is_ok()); // chỗ cũ: không làm gì
+        fs::create_dir(folder.join("sub")).unwrap();
+        assert!(copy_entries(vec![text(&folder)], text(&folder.join("sub"))).is_err());
+        assert!(move_entries(vec![text(&folder)], text(&folder.join("sub"))).is_err());
+        assert_eq!(fs::read_to_string(folder.join("b.txt")).unwrap(), "world");
+        fs::remove_dir_all(d).unwrap();
     }
 }
