@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Anh 7</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: #000; overflow: hidden; cursor: none; user-select: none; -webkit-user-select: none; }
+  body { font-family: 'Cascadia Mono', Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace; color: #00ff41; font-size: 14px; line-height: 1.55; }
+  body.out { opacity: 0; transition: opacity 500ms ease; }
+  #stream { position: absolute; left: 28px; right: 28px; top: 22px; bottom: 74px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+  .ln { white-space: pre; min-height: 1.55em; text-shadow: 0 0 6px rgba(0, 255, 65, 0.45); }
+  .ln.c { color: #0a9a2e; text-shadow: none; }
+  .ln.ok { color: #7dffa0; }
+  .ln.err { color: #ff5f56; text-shadow: 0 0 6px rgba(255, 95, 86, 0.45); }
+  .ln.logo { color: #c084fc; text-shadow: 0 0 8px rgba(168, 85, 247, 0.6); line-height: 1.15; }
+  .cur { display: inline-block; width: 8px; height: 1em; background: #00ff41; vertical-align: text-bottom; animation: blink 0.7s step-end infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  #bar { position: absolute; left: 28px; right: 28px; bottom: 24px; }
+  #barTrack { height: 3px; background: rgba(0, 255, 65, 0.15); }
+  #barFill { height: 100%; width: 0; background: #00ff41; box-shadow: 0 0 8px #00ff41; }
+  #barText { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: #0a9a2e; }
+</style>
+</head>
+<body>
+<div id="stream"></div>
+<div id="bar">
+  <div id="barTrack"><div id="barFill"></div></div>
+  <div id="barText"><span id="barLeft">Đang tải Anh 7… 0%</span><span id="barRight"></span></div>
+</div>
+<script src="js/ipc.js"></script>
+<script>
+/**
+ * Màn hình khởi động: hiệu ứng "viết code" chạy mỗi lần bật Anh 7.
+ * Thời lượng lấy từ cấu hình (mặc định 60 giây). Trong lúc chạy, Anh 7 áp giao diện
+ * lên máy thật; kết quả từng bước hiện xen vào dòng code. Hết giờ thì mở Dock.
+ */
+const LOGO = [
+  "    █████╗ ███╗   ██╗██╗  ██╗    ███████╗",
+  "   ██╔══██╗████╗  ██║██║  ██║    ╚════██║",
+  "   ███████║██╔██╗ ██║███████║        ██╔╝",
+  "   ██╔══██║██║╚██╗██║██╔══██║       ██╔╝ ",
+  "   ██║  ██║██║ ╚████║██║  ██║       ██║  ",
+  "   ╚═╝  ╚═╝╚═╝  ╚═══╝╚═╝  ╚═╝       ╚═╝  ",
+  "",
+];
+
+// Các khối "mã nguồn" để gõ ra màn hình. Hết thì lặp lại theo thứ tự xáo trộn.
+const BLOCKS = [
+`// anh7/shell/boot.rs
+fn main() -> Result<(), ShellError> {
+    let display = Display::connect()?;
+    let session = Session::current(&display);
+    shell::takeover(&session)
+}`,
+`impl Wallpaper {
+    pub fn paint(&self, screen: &Screen) {
+        let frame = self.image.scale_to(screen.size());
+        screen.root().draw(&frame, Blend::Cover);
+    }
+}`,
+`// dock: thanh tác vụ kiểu Win12
+struct Dock { items: Vec<DockItem>, radius: f32 }
+
+impl Dock {
+    fn layout(&mut self, width: f32) {
+        let x0 = (width - self.span()) / 2.0;
+        for (i, item) in self.items.iter_mut().enumerate() {
+            item.x = x0 + i as f32 * SLOT;
+        }
+    }
+}`,
+`fn spring_step(s: &mut Spring, target: f32, dt: f32) {
+    let force = (target - s.pos) * STIFFNESS - s.vel * DAMPING;
+    s.vel += force * dt;
+    s.pos += s.vel * dt;
+}`,
+`// cửa sổ rung: lưới 4x4, mỗi đỉnh một lò xo
+for row in 0..GRID {
+    for col in 0..GRID {
+        let anchor = window.anchor(row, col);
+        spring_step(&mut mesh[row][col], anchor, dt);
+    }
+}`,
+`match event {
+    Event::WindowOpened(w) if w.class() == "CabinetWClass" => skin::apply(&w),
+    Event::WindowMoved(w)  => wobble::kick(&w),
+    Event::KeyPress(Key::Super) => start::toggle(),
+    _ => {}
+}`,
+`fn accent() -> Color {
+    Color::from_hex(0xA855F7).mix(Color::from_hex(0x60A5FA), 0.35)
+}`,
+`// start: chỉ mục ứng dụng
+let mut index = AppIndex::new();
+for dir in start_menu_dirs() {
+    index.scan(&dir)?;
+}
+index.sort_by_locale("vi-VN");`,
+`pub fn restore(backup: &Backup) -> Result<()> {
+    registry::write_all(&backup.keys)?;
+    wallpaper::set(&backup.wallpaper)?;
+    taskbar::show();
+    Ok(())
+}`,
+`while let Some(frame) = compositor.next_frame().await {
+    dock.draw(&frame);
+    for w in windows.visible() {
+        w.draw_with(&mesh_of(w), &frame);
+    }
+    frame.present();
+}`,
+`#[derive(Clone, Copy)]
+struct Theme { dark: bool, accent: Color, radius: u8, blur: Blur }
+
+const NEON: Theme = Theme { dark: true, accent: PURPLE, radius: 12, blur: Blur::Acrylic };`,
+`fn explorer_frame(hwnd: Hwnd, t: &Theme) {
+    dwm::set(hwnd, Attr::BorderColor, t.accent);
+    dwm::set(hwnd, Attr::Corner, Corner::Round);
+    dwm::set(hwnd, Attr::Backdrop, t.blur);
+}`,
+];
+
+const stream = document.getElementById("stream");
+const barFill = document.getElementById("barFill");
+const barLeft = document.getElementById("barLeft");
+const barRight = document.getElementById("barRight");
+const MAX_LINES = 80;
+
+let total = 60000;          // ms
+let t0 = performance.now();
+let applyDone = false, finished = false;
+const pending = [];         // dòng trạng thái thật chờ in
+let queue = [];             // dòng code chờ gõ
+let cur = null, curSpan = null, curText = "", curPos = 0, budget = 0;
+const cursor = document.createElement("span");
+cursor.className = "cur";
+
+function addLine(text, cls) {
+  const d = document.createElement("div");
+  d.className = "ln" + (cls ? " " + cls : "");
+  d.textContent = text;
+  stream.appendChild(d);
+  while (stream.childElementCount > MAX_LINES) stream.firstElementChild.remove();
+  return d;
+}
+
+function refill() {
+  const order = BLOCKS.map((_, i) => i).sort(() => Math.random() - 0.5);
+  for (const i of order) queue.push(...BLOCKS[i].split("\n"), "");
+}
+
+function nextLine() {
+  if (pending.length) {
+    const s = pending.shift();
+    addLine((s.ok ? "[  OK  ] " : "[ LỖI  ] ") + s.text, s.ok ? "ok" : "err");
+    return false;
+  }
+  if (!queue.length) refill();
+  curText = queue.shift();
+  curPos = 0;
+  cur = addLine("", curText.trimStart().startsWith("//") ? "c" : "");
+  curSpan = document.createElement("span");
+  cur.append(curSpan, cursor);
+  return true;
+}
+
+function type(dt) {
+  // khoảng 70 ký tự/giây, hơi thất thường cho giống người gõ
+  budget += dt * (55 + Math.random() * 30) / 1000;
+  while (budget >= 1) {
+    if (!cur) { if (!nextLine()) { budget -= 4; continue; } }
+    if (curPos >= curText.length) { cur = null; budget -= 6; continue; }   // nghỉ một nhịp cuối dòng
+    const n = Math.min(Math.floor(budget), curText.length - curPos);
+    curPos += n; budget -= n;
+    curSpan.textContent = curText.slice(0, curPos);
+  }
+}
+
+let prev = performance.now();
+function frame(now) {
+  if (finished) return;
+  const dt = Math.min(100, now - prev); prev = now;
+  const elapsed = now - t0;
+  type(dt);
+  const p = Math.min(1, elapsed / total);
+  barFill.style.width = (p * 100).toFixed(1) + "%";
+  barLeft.textContent = "Đang tải Anh 7… " + Math.floor(p * 100) + "%";
+  const left = Math.max(0, Math.ceil((total - elapsed) / 1000));
+  barRight.textContent = "còn " + left + " giây" + (applyDone ? " · Esc để bỏ qua" : "");
+  // Hết giờ: chờ thêm tối đa 30 giây nếu việc áp giao diện chưa xong
+  if (elapsed >= total && (applyDone || elapsed >= total + 30000)) { finish(); return; }
+  requestAnimationFrame(frame);
+}
+
+function finish() {
+  if (finished) return;
+  finished = true;
+  cursor.remove();
+  for (const s of pending.splice(0)) addLine((s.ok ? "[  OK  ] " : "[ LỖI  ] ") + s.text, s.ok ? "ok" : "err");
+  addLine("");
+  addLine("[  OK  ] Anh 7 đã sẵn sàng.", "ok");
+  barFill.style.width = "100%";
+  barLeft.textContent = "Đang tải Anh 7… 100%";
+  barRight.textContent = "";
+  setTimeout(() => document.body.classList.add("out"), 700);
+  setTimeout(() => IPC.invoke("boot_done"), 1250);
+}
+
+document.addEventListener("keydown", e => { if (e.key === "Escape" && applyDone) finish(); });
+
+(async () => {
+  for (const l of LOGO) addLine(l, "logo");
+  try {
+    const info = await IPC.invoke("platform_info");
+    const s = Number(info && info.boot_seconds);
+    if (s > 0) total = Math.max(3, Math.min(180, s)) * 1000;
+  } catch (e) {}
+  t0 = prev = performance.now();
+  requestAnimationFrame(frame);
+  try {
+    const steps = await IPC.invoke("apply_all");
+    for (const s of steps || []) pending.push(s);
+  } catch (e) {
+    pending.push({ ok: false, text: "Không áp được giao diện: " + e });
+  }
+  applyDone = true;
+})();
+</script>
+</body>
+</html>

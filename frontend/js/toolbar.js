@@ -10,11 +10,7 @@ const Toolbar = (() => {
     document.getElementById("btnMaximize").addEventListener("click", () => Bridge.window.maximize());
     document.getElementById("btnClose").addEventListener("click", () => Bridge.window.close());
 
-    // Titlebar drag
-    document.querySelector(".titlebar").addEventListener("mousedown", e => {
-      if (e.target.closest(".titlebar-buttons")) return;
-      if (e.detail === 2) { Bridge.window.maximize(); return; }
-    });
+    // Kéo + nhấp đôi thanh tiêu đề: wobbly.js xử lý
 
     // Navigation
     document.getElementById("btnBack").addEventListener("click", () => App.goBack());

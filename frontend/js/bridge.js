@@ -36,25 +36,12 @@ const Bridge = (() => {
       unregister: () => invoke("unregister_default"),
       isRegistered:()=> invoke("is_registered"),
     },
+    // Điều khiển cửa sổ qua lệnh Rust (không cần quyền plugin window)
     window: {
-      async minimize() {
-        const w = window.__TAURI_INTERNALS__ || window.__TAURI__;
-        if (w?.window?.getCurrentWindow) (await w.window.getCurrentWindow()).minimize();
-      },
-      async maximize() {
-        const w = window.__TAURI_INTERNALS__ || window.__TAURI__;
-        if (!w?.window?.getCurrentWindow) return;
-        const win = await w.window.getCurrentWindow();
-        (await win.isMaximized()) ? win.unmaximize() : win.maximize();
-      },
-      async close() {
-        const w = window.__TAURI_INTERNALS__ || window.__TAURI__;
-        if (w?.window?.getCurrentWindow) (await w.window.getCurrentWindow()).close();
-      },
-      async startDrag() {
-        const w = window.__TAURI_INTERNALS__ || window.__TAURI__;
-        if (w?.window?.getCurrentWindow) (await w.window.getCurrentWindow()).startDragging();
-      },
+      minimize:  () => invoke("win_minimize"),
+      maximize:  async () => { const max = await invoke("win_toggle_maximize"); if (typeof Wobbly !== "undefined") Wobbly.setMaximized(max); },
+      close:     () => invoke("win_close"),
+      startDrag: () => invoke("win_drag"),
     },
   };
 })();

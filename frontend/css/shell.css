@@ -1,0 +1,20 @@
+/* Dùng chung cho Dock, Start, Cài đặt. Không dùng backdrop-filter (nặng GPU). */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; background: transparent; overflow: hidden; font-family: var(--font-family, 'Segoe UI', system-ui, sans-serif); color: var(--text-primary); user-select: none; -webkit-user-select: none; }
+:root {
+  --panel: rgba(22, 15, 58, 0.96);
+  --panel-border: rgba(168, 85, 247, 0.35);
+  --item-hover: rgba(168, 85, 247, 0.18);
+  --ink: #f0eeff;
+  --ink-dim: rgba(200, 190, 240, 0.72);
+}
+body.light {
+  --panel: rgba(250, 248, 255, 0.97);
+  --panel-border: rgba(168, 85, 247, 0.30);
+  --item-hover: rgba(168, 85, 247, 0.12);
+  --ink: #1d1838;
+  --ink-dim: rgba(60, 50, 100, 0.70);
+}
+body { color: var(--ink); }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.letter { width: 100%; height: 100%; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 600; color: #fff; background: linear-gradient(135deg, #a855f7, #60a5fa); }
